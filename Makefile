@@ -1,3 +1,12 @@
+.DEFAULT_GOAL := help
+.PHONY: help install uninstall domain start stop restart status logs dev check
+
+ifeq ($(OS),Windows_NT)
+# En Windows cada comando lo resuelve windows/sessions.ps1 (tarea programada, portproxy, etc.)
+help install uninstall domain start stop restart status logs dev check:
+	@powershell -NoProfile -ExecutionPolicy Bypass -File windows/sessions.ps1 $@
+else
+
 LABEL := com.odiador.sesionesclaude
 UID := $(shell id -u)
 PLIST_SRC := launchd/$(LABEL).plist
@@ -5,10 +14,6 @@ PLIST_DST := $(HOME)/Library/LaunchAgents/$(LABEL).plist
 HOOK_SRC := hooks/save-claude-session.sh
 HOOK_DST := $(HOME)/.local/bin/save-claude-session.sh
 NODE_BIN := $(shell which node)
-
-.DEFAULT_GOAL := help
-
-.PHONY: help install domain start stop restart status logs dev check
 
 help: ## Muestra los comandos disponibles
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
@@ -50,3 +55,4 @@ check: ## Valida sintaxis JS, scripts shell y plist
 	@zsh -n open-session.sh
 	@plutil -lint $(PLIST_SRC)
 	@echo "OK: todas las validaciones pasaron."
+endif

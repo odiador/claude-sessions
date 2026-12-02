@@ -1027,6 +1027,9 @@
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <script>
+    // The dashboard is local-only, so the browser's OS is the server's OS
+    const IS_MAC = /Mac/i.test(navigator.platform);
+
     const state = {
       sessions: [],
       filter: 'all',
@@ -1118,7 +1121,7 @@
         if (!res.ok) {
           throw new Error(data.error || `HTTP ${res.status}`);
         }
-        showToast(data.message || (data.action === 'focused' ?'Enfocando en Ghostty...' : 'Abriendo en Ghostty...'));
+        showToast(data.message || (data.action === 'focused' ?`Enfocando en ${state.terminal}...` : `Abriendo en ${state.terminal}...`));
       } catch (err) {
         showToast('No se pudo abrir: ' + err.message);
       }
@@ -1324,7 +1327,7 @@
       noteSaveBtnEl.style.display = isEdit ? 'inline-flex' : 'none';
       noteCancelBtnEl.textContent = isEdit ? 'Cancelar' : 'Cerrar';
       noteHintEl.innerHTML = isEdit
-        ? '~/.claude/session_notes.json &middot; ⌘↵ guardar'
+        ? `~/.claude/session_notes.json &middot; ${IS_MAC ? '⌘↵' : 'Ctrl+↵'} guardar`
         : '~/.claude/session_notes.json &middot; Markdown';
 
       if (isEdit) {
@@ -1468,8 +1471,9 @@
     }
 
     function renderRow(s, includeProjectCol) {
+      // Windows PowerShell 5.1 has no `&&`; `;` works in every PowerShell
       const fullCmd = s.cwd
-        ? `cd "${s.cwd}" && claude --resume ${s.session_id}`
+        ? `cd "${s.cwd}"${IS_MAC ? ' &&' : ';'} claude --resume ${s.session_id}`
         : `claude --resume ${s.session_id}`;
       const resumeCmd = `claude --resume ${s.session_id}`;
       const shortId = s.session_id.length > 13 ? `${s.session_id.slice(0, 8)}…${s.session_id.slice(-4)}` : s.session_id;
@@ -1498,7 +1502,7 @@
         : `<span style="display:inline-block;width:26px"></span>`;
 
       const openLabel = s.active ? 'Enfocar' : 'Abrir';
-      const openTitle = s.active ? 'Enfocar pestaña abierta en Ghostty' : 'Abrir en Ghostty';
+      const openTitle = s.active ? `Enfocar pestaña abierta en ${state.terminal}` : `Abrir en ${state.terminal}`;
       const noteVal = typeof s.note === 'string' ? s.note : '';
       const tags = Array.isArray(s.tags) ? s.tags : [];
       const firstLine = noteVal
@@ -1641,6 +1645,7 @@
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
         state.sessions = Array.isArray(data.sessions) ? data.sessions : [];
+        state.terminal = data.terminal || 'Ghostty';
 
         const active = data.active_count ?? 0;
         const closed = data.closed_count ?? 0;

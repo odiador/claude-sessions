@@ -202,6 +202,30 @@ function extractJsonlMetadata(filePath, mtimeMs) {
   return data;
 }
 
+// Finds the Windows Terminal tab whose title contains $env:CLAUDE_SESSION_NAME, selects it and raises its window.
+// The name travels via env var so it is never parsed as PowerShell code.
+const WT_FOCUS_SCRIPT = [
+  'Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes',
+  '$A = [System.Windows.Automation.AutomationElement]',
+  '$name = $env:CLAUDE_SESSION_NAME',
+  '$winCond = New-Object System.Windows.Automation.PropertyCondition($A::ClassNameProperty, "CASCADIA_HOSTING_WINDOW_CLASS")',
+  '$tabCond = New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, [System.Windows.Automation.ControlType]::TabItem)',
+  'foreach ($w in $A::RootElement.FindAll("Children", $winCond)) {',
+  '  $i = 0',
+  '  foreach ($t in $w.FindAll("Descendants", $tabCond)) {',
+  '    if ($t.Current.Name.Contains($name)) {',
+  '      $t.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()',
+  // Windows blocks SetForegroundWindow from background processes; asking wt itself restores and raises the window.
+  // shortcut: -w 0 raises the most recent WT window; with several windows the tab is selected but another window may come up
+  '      Start-Process wt.exe -ArgumentList "-w 0 focus-tab -t $i" -Wait',
+  '      "focused"; exit',
+  '    }',
+  '    $i++',
+  '  }',
+  '}',
+  '"not-found"',
+].join('\n');
+
 function isPidAlive(pid) {
   try {
     process.kill(pid, 0);
@@ -448,6 +472,28 @@ async function buildSessionsPayload() {
     }
   }
 
+  // Every other transcript on disk, so history shows up without the SessionEnd hook
+  for (const [sid, jsonlItem] of bySessionId) {
+    if (mergedMap.has(sid)) continue;
+    const jsonlMeta = extractJsonlMetadata(jsonlItem.filePath, jsonlItem.mtimeMs);
+    const effectiveCwd = jsonlMeta.original_cwd || '';
+    const noteEntry = notes[sid];
+    mergedMap.set(sid, {
+      session_id: sid,
+      session_name: jsonlMeta.session_name,
+      cwd: effectiveCwd,
+      project_name: effectiveCwd ? path.basename(effectiveCwd) : jsonlItem.slug,
+      last_closed_at: new Date(jsonlItem.mtimeMs).toISOString(),
+      close_count: 0,
+      reason: '',
+      note: noteEntry && typeof noteEntry.text === 'string' ? noteEntry.text : '',
+      tags: noteEntry && Array.isArray(noteEntry.tags) ? normalizeTags(noteEntry.tags) : [],
+      note_updated_at: noteEntry && typeof noteEntry.updated_at === 'string' ? noteEntry.updated_at : null,
+      active: false,
+      in_db: false,
+    });
+  }
+
   const sessions = Array.from(mergedMap.values()).sort((a, b) => {
     if (a.active !== b.active) return a.active ? -1 : 1;
     const tA = a.last_closed_at ? Date.parse(a.last_closed_at) : 0;
@@ -462,6 +508,7 @@ async function buildSessionsPayload() {
     active_count: activeCount,
     closed_count: sessions.length - activeCount,
     total_count: sessions.length,
+    terminal: IS_WINDOWS ? 'Windows Terminal' : 'Ghostty',
     updated_at: new Date().toISOString(),
   };
 }
@@ -545,9 +592,24 @@ const server = http.createServer(async (req, res) => {
       const targetCwd = fs.existsSync(candidateCwd) ? candidateCwd : os.homedir();
 
       if (IS_WINDOWS) {
-        // shortcut: Windows Terminal cannot focus an existing tab by title, so an active session is not reopened
         if (match && match.active) {
-          sendJson(res, 200, { ok: true, action: 'active', message: 'La sesión ya está abierta en otra terminal', session_id: sessionId, cwd: targetCwd });
+          // Windows Terminal tabs carry the session title (e.g. "✳ <title>"), same matching as the Ghostty AppleScript
+          const { stdout } = match.session_name
+            ? await execFileAsync(
+                'powershell.exe',
+                ['-NoProfile', '-NonInteractive', '-Command', WT_FOCUS_SCRIPT],
+                { timeout: 8000, env: { ...process.env, CLAUDE_SESSION_NAME: match.session_name } }
+              )
+            : { stdout: '' };
+          const focused = stdout.trim() === 'focused';
+          sendJson(res, 200, {
+            ok: true,
+            action: focused ? 'focused' : 'active',
+            // shortcut: only Windows Terminal tabs are searched; sessions in VS Code or other terminals are not focusable
+            message: focused ? 'Enfocando en Windows Terminal...' : 'La sesión está abierta, pero no encontré su pestaña en Windows Terminal',
+            session_id: sessionId,
+            cwd: targetCwd,
+          });
           return;
         }
         // -w 0 = new tab in the most recent Windows Terminal window (creates one if none)

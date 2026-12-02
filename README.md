@@ -73,12 +73,19 @@ En Windows el servidor detecta las sesiones activas leyendo `~/.claude/sessions/
      }
    }
    ```
-2. Iniciar el servidor y abrir `http://127.0.0.1:3847`:
+2. Instalar el servicio (una tarea programada que arranca el panel sin ventana al iniciar sesión) y abrir `http://127.0.0.1:3847`:
    ```powershell
-   node server.js
+   make install                       # con GNU make
+   .\windows\sessions.ps1 install     # sin make
+   ```
+3. *(Opcional)* Habilitar `http://sessions.claude` (`hosts` + `netsh portproxy` del puerto `80 -> 3847`) desde una PowerShell **como administrador**:
+   ```powershell
+   make domain
    ```
 
-Limitaciones: una sesión que ya está activa no se puede enfocar (Windows Terminal no permite buscar pestañas por título), así que **Abrir** solo avisa de que ya está abierta. `setup-domain.sh`, `launchd/`, `raycast/` y el `Makefile` son solo para macOS.
+Los comandos del Makefile funcionan igual en Windows: `make <comando>` llama a `windows/sessions.ps1 <comando>`, que también admite `uninstall` para quitar la tarea programada.
+
+El panel lista todas las sesiones de `~/.claude/projects`, aunque el hook no esté instalado. En una sesión activa, **Enfocar** busca su pestaña de Windows Terminal por título (UI Automation), la selecciona y trae la ventana al frente. Limitaciones: solo se buscan pestañas de Windows Terminal (no VS Code ni otras terminales), y con varias ventanas de Windows Terminal puede quedar al frente otra ventana distinta. Raycast es solo para macOS.
 
 ## Comandos del Makefile
 
@@ -102,4 +109,3 @@ Limitaciones: una sesión que ya está activa no se puede enfocar (Windows Termi
 ## Contribuir
 
 Consulta [CONTRIBUTING.md](CONTRIBUTING.md) para ver el flujo de ramas, desarrollo local y checklist de Pull Requests.
->>>>>>> main
